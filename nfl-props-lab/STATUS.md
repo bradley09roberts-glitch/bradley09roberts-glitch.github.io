@@ -1,4 +1,16 @@
-# Status (Thursday 5 November 2026)
+# Status (Tuesday 8 December 2026)
+
+## Latest (8 Dec, data rebuilt after container reset)
+
+* **`data/` lost on 2 Dec 2026** when the cloud container was replaced: SportsDataverse
+  downloads, stored odds, closing snapshots and the per-bet paper record. Stats were
+  re-downloaded on 8 Dec (`npl nba update` fetches the current season only; older seasons came
+  from `source.fetch` with its default season range, then `canon.build` and `shots.build`).
+* **Paper record carried over as totals only:** `reports/nba/record/paper_bets_carryover.md`
+  (BetMGM rule 31-17, 1 void, +10.24 units, closing-line value -0.43% on 41 bets, through
+  12 Nov). New flags start a fresh `npl track` record.
+* **No odds key in the environment** after the reset: no prices, flags or closing snapshots
+  until `ODDS_API_KEY` is set again as an environment variable.
 
 ## Latest (5 Nov, simple rule stopped, D-049)
 
