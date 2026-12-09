@@ -440,6 +440,21 @@ def store_quotes(con: sqlite3.Connection, rows: pd.DataFrame, raw_file_id: int |
         return _insert_quotes(con, rows, raw_file_id)
 
 
+# Quote rows from PulseScore's Betfair Sportsbook feed (sources/pulsescore.py, D-050) share the
+# quotes table under this source. They never enter The Odds API's consensus, the line factor or
+# the closing boards of other rules: readers of those take own_quotes(quotes_frame(con)).
+PULSE_SOURCE = "pulsescore_betfair_sb"
+
+
+def own_quotes(q: pd.DataFrame) -> pd.DataFrame:
+    """The Odds API's quote rows (and rows of any other source but PulseScore's, e.g. test rows):
+    Betfair Sportsbook rows from PulseScore (D-050) left out. A frame without a source column is
+    returned as it is."""
+    if "source" not in q.columns or q.empty:
+        return q
+    return q[q.source != PULSE_SOURCE]
+
+
 def quotes_frame(con: sqlite3.Connection, include_synthetic: bool = False) -> pd.DataFrame:
     q = pd.read_sql_query("SELECT * FROM quotes", con)
     links = pd.read_sql_query("SELECT quote_id, game_id, player_id FROM quote_links WHERE id IN "
@@ -955,18 +970,28 @@ TIP_TOLERANCE_MIN = 10  # provider start v recorded tip-off: a larger gap is war
 CLOSE_MARGIN_MIN = 2  # no closing call for a game starting within this many minutes, or started
 
 
+# rules whose closing-line value comes from another feed's own close, so a closing snapshot here
+# would spend credits on nothing: the Betfair Sportsbook rule (picks.BF_RULE, D-050) is closed with
+# `npl pulse --close-within`. Left out of plan_close unless named in `rules`.
+CLOSED_ELSEWHERE = ("nba-bfsb-anchored-ev2@D050",)
+
+
 def plan_close(con: sqlite3.Connection, sport: str = "nba", within_minutes: float = 30,
                now=None, rules: list[str] | None = None) -> list[dict]:
     """Games that tip off within the next `within_minutes` and have not started, with props on
-    the paper record (tracked_props; any rule, or only `rules`), and for each the provider
-    markets to request: only the markets tracked in that game, main lines only (alternates cost
-    extra). Tip-off here is the time recorded with the tracked props, the same cut-off track.clv
+    the paper record (tracked_props; any rule but CLOSED_ELSEWHERE, or only `rules`), and for
+    each the provider markets to request: only the markets tracked in that game, main lines only
+    (alternates cost extra). Tip-off here is the time recorded with the tracked props, the same cut-off track.clv
     uses; snapshot_close then checks it against the provider's start time."""
     now = pd.Timestamp(now or utcnow())
     sql = "SELECT game_id, market, tip_utc FROM tracked_props WHERE sport = ?"
     if rules:
         sql += f" AND rule IN ({', '.join('?' * len(rules))})"
-    t = pd.read_sql_query(sql + " ORDER BY id", con, params=(sport, *(rules or [])))
+        args = (sport, *rules)
+    else:  # all rules but those closed from their own book (D-050: npl pulse --close-within)
+        sql += f" AND rule NOT IN ({', '.join('?' * len(CLOSED_ELSEWHERE))})"
+        args = (sport, *CLOSED_ELSEWHERE)
+    t = pd.read_sql_query(sql + " ORDER BY id", con, params=args)
     if t.empty:
         return []
     t["tip"] = pd.to_datetime(t.tip_utc, utc=True, format="ISO8601")
@@ -1158,4 +1183,5 @@ __all__ = ["parse_event_odds", "parse_game_lines", "link_players", "link_event",
            "link_and_store", "link_quotes_nba", "relink_raw", "MissingKey", "json",
            "core_markets", "provider_markets", "pull_plan", "OPT_IN", "NBA_MARKET_MAP",
            "GAME_MARKETS", "pull_rows",
-           "record_pull", "pulls_frame", "backfill_pulls", "requested_markets"]
+           "record_pull", "pulls_frame", "backfill_pulls", "requested_markets", "own_quotes",
+           "PULSE_SOURCE", "CLOSED_ELSEWHERE"]

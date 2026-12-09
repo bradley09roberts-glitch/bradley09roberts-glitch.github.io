@@ -19,7 +19,12 @@ ways:
           observation's board rebuilt per bookmaker (books.complete_board, 12-hour rule).
           Missing when no later snapshot was taken, or fewer than two books quote that line
           on the closing board. The snapshot's lead time is shown: a "close" taken hours before
-          tip-off is only a later price, not the closing one.
+          tip-off is only a later price, not the closing one. These boards hold The Odds API's
+          rows only (odds_api.own_quotes): Betfair Sportsbook rows never enter them.
+          The Betfair Sportsbook rule (picks.BF_RULE, D-050) is the one exception: its close is
+          Betfair's own margin-free price at the same line from the last Betfair pull of the game
+          and market before tip-off (sources.pulsescore.pull_board), one book allowed; a line
+          that moved leaves it unscored, as for the other rules.
 
 Why CLV first: at about evens, a true 2% edge needs roughly 14,000 independent bets (more with
 same-night correlation) before profit alone shows it with 80% power, while closing-line value
@@ -39,7 +44,8 @@ from .config import NEW_YORK
 
 COLS = ["rule", "sport", "edition_id", "flagged_at", "game_id", "player_id", "player", "team",
         "opponent", "market", "line", "side", "price", "book", "p_rule", "market_p", "ev",
-        "tip_utc", "line_seen"]
+        "tip_utc", "line_seen", "line_known"]  # line_known: added with D-050 (NULL before)
+BF_RULE = "nba-bfsb-anchored-ev2@D050"  # picks.BF_RULE: closed from Betfair's own prices
 
 
 def record(con: sqlite3.Connection, rows: list[dict], *, rule: str, sport: str, edition_id: str,
@@ -94,32 +100,42 @@ def settle(t: pd.DataFrame, pg: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _fair_at(x: pd.DataFrame, line: float) -> tuple[float | None, int]:
-    """Mean margin-free over probability across books quoting both sides of `line`."""
+def _fair_at(x: pd.DataFrame, line: float, min_books: int = 2) -> tuple[float | None, int]:
+    """Mean margin-free over probability across books quoting both sides of `line` (at least
+    `min_books` of them: two, except for the Betfair rule's own close)."""
     y = x[x.line == line].pivot_table(index="bookmaker", columns="selection",
                                       values="decimal_price", aggfunc="last")
     if not {"over", "under"} <= set(y.columns):
         return None, 0
     y = y.dropna()
-    if len(y) < 2:
+    if len(y) < min_books:
         return None, len(y)
     return float(((1 / y.over) / (1 / y.over + 1 / y.under)).mean()), len(y)
 
 
-def clv(t: pd.DataFrame, q: pd.DataFrame, pulls: pd.DataFrame | None = None) -> pd.DataFrame:
+def clv(t: pd.DataFrame, q: pd.DataFrame, pulls: pd.DataFrame | None = None,
+        bf: pd.DataFrame | None = None) -> pd.DataFrame:
     """Closing-line value of each tracked prop from the stored live quotes and the pull log
-    (odds_pulls rows; None: the 12-hour fallback board for every prop)."""
+    (odds_pulls rows; None: the 12-hour fallback board for every prop). Props of the Betfair rule
+    (BF_RULE) close on Betfair's own pulls instead (`bf`: sources.pulsescore.pull_board rows;
+    None: unscored)."""
     out = t.copy()
     for c in ("close_at", "close_lead_min", "close_books", "fair_close", "clv"):
         out[c] = np.nan if c != "close_at" else None
+    own = (out.rule == BF_RULE) if "rule" in out.columns else pd.Series(False, index=out.index)
+    if own.any() and bf is not None and len(bf):
+        _clv_betfair(out, own, bf)
     if out.empty or q.empty:
         return out
+    q = odds_api_rows(q)
     q = q[q.game_id.notna()].assign(game_id=q.game_id.astype(str),
                                     obs=pd.to_datetime(q.observed_at, utc=True, format="ISO8601"))
     pl = None
     if pulls is not None and len(pulls):
         pl = pulls.assign(obs=pd.to_datetime(pulls.observed_at, utc=True, format="ISO8601"))
     for i, r in out.iterrows():
+        if own[i]:
+            continue  # closed on Betfair's own pulls (above)
         tip = pd.Timestamp(r.tip_utc)
         tip = tip.tz_localize("UTC") if tip.tzinfo is None else tip
         seen = pd.Timestamp(r.line_seen) if r.line_seen else None
@@ -149,6 +165,47 @@ def clv(t: pd.DataFrame, q: pd.DataFrame, pulls: pd.DataFrame | None = None) -> 
         out.at[i, "fair_close"] = round(p, 4)
         out.at[i, "clv"] = round(float(r.price) * p - 1, 4)
     return out
+
+
+def odds_api_rows(q: pd.DataFrame) -> pd.DataFrame:
+    """The quote rows other rules close on: Betfair Sportsbook rows (D-050) left out."""
+    from .sources.odds_api import own_quotes
+
+    return own_quotes(q)
+
+
+def _utc(v) -> pd.Timestamp:
+    t = pd.Timestamp(v)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def _clv_betfair(out: pd.DataFrame, own: pd.Series, bf: pd.DataFrame) -> None:
+    """The Betfair rule's close (D-050): the last Betfair pull before tip-off that priced this
+    game and market, and Betfair's own margin-free price at the flagged line in it (one book).
+    Missing as for the other rules: nothing after the flag, the player not priced before tip, or
+    the line moved (no two-way price at the flagged line)."""
+    b = bf[bf.game_id.notna() & bf.player_id.notna()]
+    b = b.assign(game_id=b.game_id.astype(str), player_id=b.player_id.astype(str),
+                 _t=pd.to_datetime(b.pulled_at, utc=True, format="ISO8601"))
+    for i, r in out[own].iterrows():
+        tip = _utc(r.tip_utc)
+        seen = _utc(r.line_seen) if r.line_seen else None
+        gm = b[(b.game_id == str(r.game_id)) & (b.market == r.market) & (b._t < tip)]
+        if not (gm.player_id == str(r.player_id)).any():
+            continue  # never priced before tip
+        last = gm.sort_values(["_t", "pull_id"], kind="stable").iloc[-1]
+        if seen is not None and last["_t"] <= seen:
+            continue  # nothing seen after the flag
+        x = gm[(gm.pull_id == last["pull_id"]) & (gm.player_id == str(r.player_id))]
+        fair, nb = _fair_at(x, float(r.line), min_books=1)
+        out.at[i, "close_at"] = last["_t"].isoformat()
+        out.at[i, "close_lead_min"] = round((tip - last["_t"]).total_seconds() / 60, 1)
+        out.at[i, "close_books"] = nb
+        if fair is None:
+            continue  # the line moved: unscored
+        p = fair if r.side == "over" else 1 - fair
+        out.at[i, "fair_close"] = round(p, 4)
+        out.at[i, "clv"] = round(float(r.price) * p - 1, 4)
 
 
 def _boot(v: np.ndarray, blocks: np.ndarray, n: int = 2000, seed: int = 0) -> tuple[float, float]:
@@ -192,20 +249,23 @@ def summary(t: pd.DataFrame) -> dict:
 def report(con: sqlite3.Connection, pg: pd.DataFrame | None = None, q: pd.DataFrame | None = None
            ) -> dict:
     from .nba import canon
-    from .sources import odds_api
+    from .sources import odds_api, pulsescore
 
     t = load(con)
     if t.empty:
         return {"rules": {}, "rows": []}
     pg = canon.load()["player_games"] if pg is None else pg
     q = odds_api.quotes_frame(con) if q is None else q
-    t = clv(settle(t, pg), q, odds_api.pulls_frame(con, "event_odds"))
+    bf = pulsescore.pull_board(con) if (t.rule == BF_RULE).any() else None
+    t = clv(settle(t, pg), q, odds_api.pulls_frame(con, "event_odds"), bf)
     return {"rules": {r: summary(x) for r, x in t.groupby("rule", sort=False)},
             "rows": t.to_dict("records")}
 
 
 # rules that make no new flags; their settled history stays on the record
 STOPPED = {"nba-simple-gap1@D038": "stopped 5 Nov 2026, D-049"}
+# rules priced somewhere other than the US books (shown after the rule's name)
+PRICED_AT = {BF_RULE: "Betfair Sportsbook UK via PulseScore, D-050; CLV from Betfair's own close"}
 
 
 def table(rep: dict, last: int = 30) -> str:
@@ -214,6 +274,7 @@ def table(rep: dict, last: int = 30) -> str:
     out = []
     for rule, s in rep["rules"].items():
         stop = f" [{STOPPED[rule]}: no new flags]" if rule in STOPPED else ""
+        stop += f" [{PRICED_AT[rule]}]" if rule in PRICED_AT else ""
         line = (f"{rule}{stop}: {s['flagged']} tracked, {s.get('won', 0)}-{s.get('lost', 0)} "
                 f"({s.get('void', 0)} void, {s.get('open', 0)} open) over {s.get('slates', 0)} slates")
         if "roi" in s:
@@ -234,4 +295,8 @@ def table(rep: dict, last: int = 30) -> str:
     out.append(d[cols].to_string(index=False))
     out.append("RESEARCH ONLY: US prices, not open to UK customers. Profit needs thousands of bets "
                "to mean anything; closing-line value is the earlier test.")
+    if BF_RULE in rep["rules"]:
+        out.append(f"{BF_RULE} uses Betfair Sportsbook UK prices from PulseScore (a third-party "
+                   "feed); its closing-line value is against Betfair's own close (one book), and "
+                   "its anchor is unvalidated (the stack was fitted on US consensus prices).")
     return "\n".join(out)

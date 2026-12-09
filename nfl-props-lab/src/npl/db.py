@@ -1,5 +1,5 @@
 """SQLite application store: raw-file registry, job runs, identities, editions, quotes,
-game lines, the odds pull log, settlements.
+game lines, the odds pull log, settlements, and PulseScore's request ledger and pull log (D-050).
 
 SQLite in WAL mode is the transactional store. Published editions, forecasts, raw-file
 records, quotes, game lines, the pull log and settlement revisions are append-only: triggers
@@ -218,11 +218,54 @@ CREATE TABLE IF NOT EXISTS odds_pulls (
 CREATE UNIQUE INDEX IF NOT EXISTS odds_pulls_once ON odds_pulls(
     raw_id, event_id, IFNULL(bookmaker, ''), provider_market);
 CREATE INDEX IF NOT EXISTS odds_pulls_event ON odds_pulls(event_id, market);
+
+-- PulseScore's Betfair Sportsbook feed (sources/pulsescore.py, D-050). The request ledger: one
+-- row per request attempted (written before the call, so a failed or interrupted request counts
+-- too), per UTC calendar month, against this project's cap (env NPL_PULSE_CAP). Never the key.
+CREATE TABLE IF NOT EXISTS pulse_requests (
+    id INTEGER PRIMARY KEY,
+    month TEXT NOT NULL,                -- UTC calendar month, YYYY-MM
+    sport TEXT NOT NULL,
+    url TEXT NOT NULL,                  -- the league feed with its page parameters (no key)
+    attempted_at TEXT NOT NULL,
+    status INTEGER,                     -- HTTP status; NULL when no response arrived
+    outcome TEXT,                       -- 'ok' or an error code; NULL while the call is open
+    blocked_until TEXT                  -- no request before this time (1 s floor, Retry-After)
+);
+CREATE INDEX IF NOT EXISTS pulse_requests_month ON pulse_requests(month);
+CREATE TRIGGER IF NOT EXISTS pulse_requests_no_delete BEFORE DELETE ON pulse_requests
+BEGIN SELECT RAISE(ABORT, 'pulse_requests is a ledger: rows are never deleted'); END;
+-- one row per complete league import (every page read and valid), and the quote rows that
+-- import held: the Betfair board of a pull is rebuilt from these, also for rows stored once by an
+-- earlier pull in which nothing changed (quotes keep a row once)
+CREATE TABLE IF NOT EXISTS pulse_pulls (
+    id INTEGER PRIMARY KEY,
+    sport TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('pull', 'close')),
+    fetched_at TEXT NOT NULL,           -- the pull's time: every quote row's observed_at
+    requests INTEGER NOT NULL,          -- pages requested
+    events_listed INTEGER NOT NULL,     -- events in the feed
+    events INTEGER NOT NULL,            -- of them pre-game and read
+    raw_ids TEXT NOT NULL               -- JSON list of the raw_files ids of its pages
+);
+CREATE TABLE IF NOT EXISTS pulse_pull_quotes (
+    pull_id INTEGER NOT NULL REFERENCES pulse_pulls(id),
+    quote_id INTEGER NOT NULL REFERENCES quotes(id),
+    PRIMARY KEY (pull_id, quote_id)
+);
 """
 
 APPEND_ONLY = ("raw_files", "raw_observations", "editions", "edition_games", "quotes",
                "quote_links", "settlements", "paper_bets", "player_id_map", "tracked_props",
-               "game_lines", "odds_pulls")
+               "game_lines", "odds_pulls", "pulse_pulls", "pulse_pull_quotes")
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    """Columns added to existing tables after they were created (CREATE TABLE IF NOT EXISTS
+    leaves an existing table as it is). Additive only."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tracked_props)")}
+    if "line_known" not in cols:  # D-050: recorded with each flag (NULL for older rows)
+        con.execute("ALTER TABLE tracked_props ADD COLUMN line_known INTEGER")
 
 
 def _triggers() -> str:
@@ -247,6 +290,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    _migrate(con)
     con.executescript(_triggers())
     con.execute(
         "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)

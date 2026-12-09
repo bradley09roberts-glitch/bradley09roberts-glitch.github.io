@@ -11,6 +11,17 @@
   12 Nov). New flags start a fresh `npl track` record.
 * **No odds key in the environment** after the reset: no prices, flags or closing snapshots
   until `ODDS_API_KEY` is set again as an environment variable.
+* **Betfair Sportsbook prices via PulseScore (D-050, 9 Dec):** `npl pulse --sport nba` imports
+  Betfair Sportsbook UK player props (a third-party feed; raw data stays in git-ignored `data/`),
+  counting every request against a monthly cap of 500 (`NPL_PULSE_CAP`; requests made with the
+  same key elsewhere count only through `NPL_PULSE_USED_ELSEWHERE=YYYY-MM:N`). A new paper rule,
+  nba-bfsb-anchored-ev2@D050, flags the anchored EV >= 2% side at Betfair's own price from a pull
+  at most 60 minutes old, beside the unchanged BetMGM rule, and closes on Betfair's own price
+  (`npl pulse --sport nba --close-within 30`). Unvalidated: the anchored stack was fitted on US
+  prices. One live probe request was made on 9 Dec (00:15 UTC, NBA feed, a full page returned),
+  stored git-ignored under `data/raw/pulsescore/`; it is not in the `pulse_requests` ledger, so
+  count it (and the hosted app's use of the key this month) with `NPL_PULSE_USED_ELSEWHERE`. The
+  import code and its tests were built and run offline; `npl pulse` has not been run live yet.
 
 ## Latest (5 Nov, simple rule stopped, D-049)
 

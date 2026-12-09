@@ -178,6 +178,19 @@ def cmd_picks(a) -> int:
             n = track.record(con, res[k], rule=r, sport="nba", edition_id=res["edition_id"],
                              flagged_at=now)
             print(f"Paper record: {n} new {k} props for {r} (first flag only; see `npl track`).")
+        # D-050: the Betfair Sportsbook rule, alongside the BetMGM rule (which it leaves as it is)
+        bf = picks.nba_betfair(con)
+        print(picks.betfair_table(bf))
+        res["betfair"] = bf.get("betfair", [])
+        if bf.get("betfair"):
+            if bf["model_version"] == picks.TRACK_MODEL:
+                n = track.record(con, bf["betfair"], rule=picks.BF_RULE, sport="nba",
+                                 edition_id=bf["edition_id"], flagged_at=now)
+                print(f"Paper record: {n} new betfair props for {picks.BF_RULE} (first flag "
+                      "only; see `npl track`).")
+            else:  # the anchored stack was fitted on TRACK_MODEL's probabilities only
+                print(f"Betfair rule not recorded: this edition was made by "
+                      f"{bf['model_version']}, the rule needs {picks.TRACK_MODEL}.")
     out = DATA_HOME / "runs" / f"picks_{a.sport}_{utcnow().strftime('%Y%m%dT%H%MZ')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, indent=1, default=str))
@@ -347,6 +360,37 @@ def cmd_close(a) -> int:
     return 0
 
 
+def cmd_pulse(a) -> int:
+    """Betfair Sportsbook UK prices from PulseScore (D-050): one league pull (one request per
+    page) stored, linked and logged; or, with --close-within, a pull only when a game with a
+    Betfair-rule flag tips off that soon. Prints counts and the request ledger: never a price or
+    the key."""
+    from .sources import pulsescore as ps
+
+    con = db.connect()
+    try:
+        ps.usage(con)  # checks env NPL_PULSE_CAP and NPL_PULSE_USED_ELSEWHERE
+    except ValueError as e:
+        print(f"BLOCKED: {e}")
+        return 3
+    close = a.close_within is not None
+    if a.dry_run and not close:  # no call of any kind
+        print("\n".join(ps.plan_lines(a.sport, ps.usage(con))))
+        return 0
+    try:
+        with rawstore.job(con, "pulse.close" if close else "pulse.import",
+                          {"sport": a.sport, "close_within": a.close_within,
+                           "dry_run": a.dry_run}) as st:
+            st["detail"] = (ps.close(con, a.sport, a.close_within, dry_run=a.dry_run) if close
+                            else ps.import_league(con, a.sport))
+    except ps.PulseError as e:
+        print(f"FAILED ({e.code}): {e}")
+        print(ps._usage_line(ps.usage(con)))
+        return 3
+    print("\n".join(ps.summary_lines(st["detail"])))
+    return 0
+
+
 def cmd_backfill_pulls(a) -> int:
     """One-off: log the stored event-odds and featured-markets responses in the pull log
     (odds_pulls) from their stored JSON; prints counts only, never a price."""
@@ -368,7 +412,7 @@ def cmd_money(a) -> int:
     from .sources import odds_api
 
     con = db.connect()
-    q = odds_api.quotes_frame(con)
+    q = odds_api.own_quotes(odds_api.quotes_frame(con))
     led = pd.read_csv(a.ledger, low_memory=False)
     elig = int(((led.model == a.model) & (led.status == "ok")).sum())
     if q.empty:
@@ -514,6 +558,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--rule", action="append", dest="rules", metavar="RULE",
                    help="only props tracked under this rule (repeat for several; default: all)")
     s.set_defaults(func=cmd_close)
+
+    s = sub.add_parser("pulse", help="Betfair Sportsbook UK prices via PulseScore (one request "
+                                      "per page; monthly cap NPL_PULSE_CAP)")
+    s.add_argument("--sport", choices=["nba", "nfl"], default="nba")
+    s.add_argument("--dry-run", action="store_true",
+                   help="print the plan and the requests used this month; make no call")
+    s.add_argument("--close-within", type=float, metavar="MINUTES", default=None,
+                   help="closing pull: only if a game with a Betfair-rule flag tips off within "
+                        "this many minutes (one league pull, usually one request)")
+    s.set_defaults(func=cmd_pulse)
 
     s = sub.add_parser("backfill-pulls",
                        help="one-off: log stored odds responses in the pull log (counts only)")

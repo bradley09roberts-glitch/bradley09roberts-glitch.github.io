@@ -53,6 +53,8 @@ uv run npl nba settle             # NBA pre-tip record -> reports/nba/record/
 uv run npl quotes --sport nba --regions us --hours-ahead 24   # NBA prop prices + game lines (credits)
 uv run npl quotes --sport nba --dry-run [--combos]   # markets and credit estimate only, no call
 uv run npl close --sport nba --within 30 --dry-run   # plan a closing snapshot of tracked props
+uv run npl pulse --sport nba [--dry-run]   # Betfair Sportsbook UK props via PulseScore (1 request per page)
+uv run npl pulse --sport nba --close-within 30   # Betfair close, only if a Betfair-rule flag tips that soon
 uv run npl serve                  # web app at http://127.0.0.1:8765
 uv run npl snapshot --min-p-play 0.9 --nba-min-p-play 0.7   # offline copy of the app (no server)
 uv run npl verify                 # lint, tests, edition hashes, API smoke test
@@ -78,6 +80,15 @@ tip-off recorded with the tracked props is reported as a warning. Just before ea
 checks that game's start time again (free) with the same rule. Every stored odds response is
 also logged in the pull log (`odds_pulls`), which readers use to rebuild each pull's board;
 `uv run npl backfill-pulls` logs responses stored before the log existed (counts only).
+
+`npl pulse` (D-050) reads PulseScore's Betfair Sportsbook feed with `PULSESCORE_API_KEY`. PulseScore
+is a third-party aggregator; its terms forbid redistributing the raw data, so prices stay in
+git-ignored `data/` and the command prints counts only. Every request is counted, failures
+included, against a monthly cap (`NPL_PULSE_CAP`, default 500, the free tier). Requests made with
+the same key elsewhere (the hosted app) are not seen here: set `NPL_PULSE_USED_ELSEWHERE=YYYY-MM:N`
+to count them that month. The Betfair rows feed only the Betfair paper rule
+(nba-bfsb-anchored-ev2@D050, shown by `npl picks --sport nba` and `npl track`), which flags nothing
+from a pull more than 60 minutes old; they never enter the US consensus.
 
 The snapshot embeds US bookmaker prices, so it is written to
 `data/snapshots/nfl-props-lab.html` (git-ignored; never commit it) unless `--out` says

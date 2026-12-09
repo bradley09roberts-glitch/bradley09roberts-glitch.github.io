@@ -558,7 +558,7 @@ def prop_lines(con: sqlite3.Connection, games: pd.DataFrame, quotes: pd.DataFram
         q, pulls = quotes, None
         if q is None:
             try:
-                q = odds_api.quotes_frame(con)
+                q = odds_api.own_quotes(odds_api.quotes_frame(con))  # not Betfair's (D-050)
             except Exception:  # noqa: BLE001 - no quotes table: no live lines
                 q = pd.DataFrame(columns=["player_id", "game_id", "market"])
             pulls = odds_api.pulls_frame(con, "event_odds", "nba")

@@ -787,3 +787,55 @@ minutes before tip). That matches D-038's backtest: the gap rule wins about half
 - **BetMGM rule at the same point:** 9-0 over two slates, +8.11 units, 9 wins against 4.8 the
   closing prices expected, closing-line value -6.41% on 5 bets (1 positive). Too few bets to
   judge; D-038's bar of 50-100 tracked bets still applies.
+
+## D-050 (9 Dec 2026) Betfair Sportsbook prices from PulseScore; a second paper rule anchored on Betfair
+The user chose, on 9 Dec 2026, to import Betfair Sportsbook UK player-prop prices through
+PulseScore's Betfair Sportsbook feed (https://pulsescore.net/betfair-sb-api), porting the import
+that already works in the hosted JavaScript Props Lab (revision b8716eb). Built as
+src/npl/sources/pulsescore.py and `npl pulse --sport nba|nfl [--dry-run] [--close-within MIN]`.
+- **Provenance and terms.** PulseScore is a third-party service: by its own documentation it
+  aggregates publicly available bookmaker odds (a scraper), and how it obtains Betfair's prices,
+  or whether Betfair licenses them, is not established. Used at the user's explicit choice. Its
+  terms allow use in one's own models and storage but forbid redistributing the raw data, so raw
+  pages and quote rows stay in git-ignored data/ and nothing committed or printed by `npl pulse`
+  holds a price. The key is read from PULSESCORE_API_KEY (else the session proxy injects it);
+  it is never printed, logged or stored, and a redirect is never followed, so it cannot be
+  forwarded to another host.
+- **Requests.** The free tier is 500 requests a month; each page of a league feed is one request
+  (a slate is usually one page). A ledger in the SQLite store (pulse_requests) counts every
+  attempted request, failures included, per UTC month, and no request is made at the cap (env
+  NPL_PULSE_CAP, default 500) or during a pause PulseScore asked for (Retry-After). The same key
+  used elsewhere (the hosted app, the 9 Dec probe) is not seen here: as the hosted app's usage
+  baseline, env NPL_PULSE_USED_ELSEWHERE='YYYY-MM:N' adds those N requests to that UTC month's
+  count before any reservation. Without it the cap holds for this project's requests only.
+- **Normalisation** is the JavaScript's rule for rule (pre-match fixtures only, player-name and
+  heading checks, canonical-category agreement, FULL_TIME for full-game markets, main lines equal
+  to the market's line, milestones N+ as N - 0.5, inactive offers and invalid prices skipped,
+  conflicting same-time prices dropped), with its tests ported. Quote rows go into the quotes
+  table under source pulsescore_betfair_sb, bookmaker betfair_sb_uk, region uk, linked to games
+  and players as The Odds API's are. Main lines only: the quotes table has no alternate or
+  milestone column. Each complete pull, with every quote row it held, is logged in pulse_pulls
+  and pulse_pull_quotes (odds_pulls admits only The Odds API's datasets). A row an earlier pull
+  stored unlinked (or linked differently) that a later pull links gets the new link in
+  quote_links, never a lesser one; the pull's printed link counts are those of its rows as stored.
+- **Kept apart from the US boards.** Betfair rows never enter the US consensus, the line factor
+  (line_known), the factor tabs or other rules' closing boards (odds_api.own_quotes), and `npl
+  close` leaves the Betfair rule's games out unless asked (odds_api.CLOSED_ELSEWHERE), so nothing
+  about the BetMGM rule or the cards changes.
+- **New paper rule nba-bfsb-anchored-ev2@D050**, alongside nba-anchored-ev2-mgm@D044 (unchanged):
+  Betfair Sportsbook UK only; markets pts, reb, ast, fg3m, pra; plays >= 85%, no injury flag,
+  half-point line, tip-off in the future; the anchor is Betfair's own margin-free over chance at
+  its main line in the latest Betfair pull before now (both sides quoted), and nothing is flagged
+  when that pull is more than 60 minutes old (a stale price would credit the rule with
+  closing-line value it never had); p_anchor =
+  calib.anchored(market, Betfair fair over, model over at that line, edition's model); the
+  better side is flagged when p_anchor x Betfair's price - 1 >= 2%. A posted US line is not
+  required (the line factor needs US lines) but line_known is recorded with each flag (new
+  column tracked_props.line_known). Recorded by `npl picks --sport nba` only for nba-0.3
+  editions, like the BetMGM rule. Frozen at creation and judged on closing-line value first: its
+  close is Betfair's own margin-free price at the same line in the last Betfair pull of the game
+  before tip-off (one book allowed for this rule only; the two-book rule for the others is
+  unchanged), taken with `npl pulse --sport nba --close-within MIN`; a moved line is unscored.
+- **Unvalidated.** The anchored stack was fitted on the US margin-free consensus (D-043, D-044);
+  a single Betfair price as its anchor has never been tested against results, and no edge has
+  been shown. Tracking only.

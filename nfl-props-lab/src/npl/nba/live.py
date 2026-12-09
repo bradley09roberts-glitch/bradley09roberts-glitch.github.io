@@ -208,7 +208,9 @@ def posted_lines(con: sqlite3.Connection, x: pd.DataFrame) -> tuple[pd.Series, s
 
     none = pd.Series(False, index=x.index)
     try:
-        q = odds_api.quotes_frame(con)
+        # US lines only: the line factor was fitted on them (Betfair Sportsbook rows, D-050, never
+        # set line_known)
+        q = odds_api.own_quotes(odds_api.quotes_frame(con))
     except Exception:  # noqa: BLE001 - no quotes table yet
         return none, None
     # the five original markets only: the factors were fitted on them, and a combo line pulled

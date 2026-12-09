@@ -135,7 +135,8 @@ def market_lines(starts: dict) -> dict:
 
     try:
         con = db.connect()
-        q = odds_api.quotes_frame(con)
+        # The Odds API's rows only: Betfair Sportsbook rows (D-050) never enter the consensus
+        q = odds_api.own_quotes(odds_api.quotes_frame(con))
         pulls = odds_api.pulls_frame(con, "event_odds", "nba", pregame=True)
     except Exception:  # noqa: BLE001 - no database or table: no lines
         return {}
