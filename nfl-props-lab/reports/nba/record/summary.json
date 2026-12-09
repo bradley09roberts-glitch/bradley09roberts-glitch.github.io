@@ -1,158 +1,158 @@
 {
- "settled_at": "2026-11-13T13:04:51Z",
- "games": 99,
- "forecasts": 67524,
- "scored": 42054,
+ "settled_at": "2026-12-09T13:00:35Z",
+ "games": 101,
+ "forecasts": 69012,
+ "scored": 43038,
  "participation": {
-  "played": 2218,
-  "absent": 1005,
-  "dnp": 372
+  "played": 2259,
+  "absent": 1018,
+  "dnp": 380
  },
- "p_play_brier": 0.09631923513212796,
+ "p_play_brier": 0.09637069902105551,
  "by_model_market": [
   {
    "model": "A",
    "market": "ast",
-   "mean": 0.9376,
-   "size": 2218
+   "mean": 0.935,
+   "size": 2259
   },
   {
    "model": "A",
    "market": "fg3m",
-   "mean": 0.5861,
-   "size": 2218
+   "mean": 0.5866,
+   "size": 2259
   },
   {
    "model": "A",
    "market": "pa",
-   "mean": 3.8236,
-   "size": 976
+   "mean": 3.786,
+   "size": 1017
   },
   {
    "model": "A",
    "market": "pr",
-   "mean": 4.0997,
-   "size": 976
+   "mean": 4.0727,
+   "size": 1017
   },
   {
    "model": "A",
    "market": "pra",
-   "mean": 4.5139,
-   "size": 2218
+   "mean": 4.4995,
+   "size": 2259
   },
   {
    "model": "A",
    "market": "pts",
-   "mean": 3.3374,
-   "size": 2218
+   "mean": 3.3252,
+   "size": 2259
   },
   {
    "model": "A",
    "market": "ra",
-   "mean": 1.9592,
-   "size": 976
+   "mean": 1.9595,
+   "size": 1017
   },
   {
    "model": "A",
    "market": "reb",
-   "mean": 1.3326,
-   "size": 2218
+   "mean": 1.3362,
+   "size": 2259
   },
   {
    "model": "C",
    "market": "ast",
-   "mean": 0.9482,
-   "size": 2218
+   "mean": 0.9458,
+   "size": 2259
   },
   {
    "model": "C",
    "market": "fg3m",
-   "mean": 0.5953,
-   "size": 2218
+   "mean": 0.5952,
+   "size": 2259
   },
   {
    "model": "C",
    "market": "pa",
-   "mean": 3.7184,
-   "size": 976
+   "mean": 3.6817,
+   "size": 1017
   },
   {
    "model": "C",
    "market": "pr",
-   "mean": 3.9958,
-   "size": 976
+   "mean": 3.9661,
+   "size": 1017
   },
   {
    "model": "C",
    "market": "pra",
-   "mean": 4.514,
-   "size": 2218
+   "mean": 4.4971,
+   "size": 2259
   },
   {
    "model": "C",
    "market": "pts",
-   "mean": 3.3499,
-   "size": 2218
+   "mean": 3.3356,
+   "size": 2259
   },
   {
    "model": "C",
    "market": "ra",
-   "mean": 1.9451,
-   "size": 976
+   "mean": 1.9459,
+   "size": 1017
   },
   {
    "model": "C",
    "market": "reb",
-   "mean": 1.3446,
-   "size": 2218
+   "mean": 1.3474,
+   "size": 2259
   },
   {
    "model": "N1",
    "market": "ast",
-   "mean": 0.9102,
-   "size": 2218
+   "mean": 0.9083,
+   "size": 2259
   },
   {
    "model": "N1",
    "market": "fg3m",
-   "mean": 0.5761,
-   "size": 2218
+   "mean": 0.5764,
+   "size": 2259
   },
   {
    "model": "N1",
    "market": "pa",
-   "mean": 3.5566,
-   "size": 976
+   "mean": 3.5232,
+   "size": 1017
   },
   {
    "model": "N1",
    "market": "pr",
-   "mean": 3.8016,
-   "size": 976
+   "mean": 3.7789,
+   "size": 1017
   },
   {
    "model": "N1",
    "market": "pra",
-   "mean": 4.2454,
-   "size": 2218
+   "mean": 4.2326,
+   "size": 2259
   },
   {
    "model": "N1",
    "market": "pts",
-   "mean": 3.1918,
-   "size": 2218
+   "mean": 3.1787,
+   "size": 2259
   },
   {
    "model": "N1",
    "market": "ra",
-   "mean": 1.8313,
-   "size": 976
+   "mean": 1.8353,
+   "size": 1017
   },
   {
    "model": "N1",
    "market": "reb",
-   "mean": 1.2796,
-   "size": 2218
+   "mean": 1.2835,
+   "size": 2259
   }
  ]
 }
